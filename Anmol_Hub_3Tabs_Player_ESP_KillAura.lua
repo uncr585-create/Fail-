@@ -1044,10 +1044,35 @@ do
 end
 
 -- UI only; no auto-start except optional loops started by user toggles.
-local src=game:HttpGet("https://raw.githubusercontent.com/deividcomsono/Obsidian/main/Library.lua",true)
-local loader,compileError=loadstring(src)
-if not loader then error("Obsidian UI compile failed: "..tostring(compileError)) end
-library=loader()
+local function bootUI()
+    local url="https://raw.githubusercontent.com/deividcomsono/Obsidian/main/Library.lua"
+    local okDownload,src=pcall(function() return game:HttpGet(url,true) end)
+    if not okDownload or type(src)~="string" or #src<1000 then
+        okDownload,src=pcall(function() return game:HttpGet(url) end)
+    end
+    if not okDownload or type(src)~="string" or #src<1000 then
+        error("Obsidian library download failed: "..tostring(src))
+    end
+    local loadErrors={}
+    local lib
+    -- Same compiler preference as the earlier working Anmol Hub.
+    if type(compile)=="function" then
+        local ok,value=pcall(function() return compile(src,"ObsidianUI")() end)
+        if ok and type(value)=="table" then lib=value
+        elseif not ok then table.insert(loadErrors,"compile: "..tostring(value)) end
+    end
+    if not lib then
+        local fn,compileError=loadstring(src,"ObsidianUI")
+        if not fn then error("UI compile failed: "..tostring(compileError)) end
+        if setfenv and type(getgenv)=="function" then pcall(setfenv,fn,getgenv()) end
+        local ok,value=pcall(fn)
+        if not ok then error("UI run failed: "..tostring(value)) end
+        lib=value
+    end
+    if type(lib)~="table" or type(lib.CreateWindow)~="function" then
+        error("Obsidian library did not return a valid window API")
+    end
+    library=lib
 local camera=Workspace.CurrentCamera
 local size=camera and camera.ViewportSize or Vector2.new(390,800)
 local win=library:CreateWindow({
@@ -1152,3 +1177,35 @@ aura:AddSlider("ac_aurarange",{Text="Aura Range (studs)",Default=combat.range,Mi
 aura:AddToggle("ac_autoEquip",{Text="Auto Equip Best Damage Tool",Default=false,
     Callback=function(v)combat.autoEquip=v==true end})
 notify("Anmol Hub","3 tabs ready. All gameplay automations OFF.",4)
+end
+
+local bootOk,bootErr=pcall(bootUI)
+if not bootOk then
+    warn("[Anmol Clean startup] "..tostring(bootErr))
+    env.ANMOL_CLEAN_LAST_ERROR=tostring(bootErr)
+    -- Tiny emergency error display; does not start any gameplay functions.
+    pcall(function()
+        local parent=LocalPlayer:WaitForChild("PlayerGui",5)
+        if not parent then return end
+        local previous=parent:FindFirstChild("AnmolCleanBootError")
+        if previous then previous:Destroy() end
+        local gui=Instance.new("ScreenGui")
+        gui.Name="AnmolCleanBootError"
+        gui.ResetOnSpawn=false
+        gui.DisplayOrder=25000
+        gui.Parent=parent
+        local msg=Instance.new("TextLabel")
+        msg.Size=UDim2.new(0.92,0,0,100)
+        msg.Position=UDim2.fromScale(0.04,0.12)
+        msg.TextWrapped=true
+        msg.BackgroundColor3=Color3.fromRGB(25,25,30)
+        msg.BackgroundTransparency=0.08
+        msg.TextColor3=Color3.fromRGB(255,210,210)
+        msg.TextSize=15
+        msg.Font=Enum.Font.Gotham
+        msg.Text="Anmol Hub startup error: "..tostring(bootErr):sub(1,260)
+        msg.Parent=gui
+    end)
+else
+    env.ANMOL_CLEAN_LAST_ERROR=nil
+end
